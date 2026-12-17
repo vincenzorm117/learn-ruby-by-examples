@@ -1,0 +1,64 @@
+{
+    // Run or debug the lesson or quiz that is open in the editor: open a file,
+    // pick a configuration in the Run and Debug view, and press F5.
+    // Needs the rdbg extension (KoichiSasada.vscode-rdbg), which uses the
+    // debug gem that comes with Ruby. Works the same in VS Code and Cursor.
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Lesson: current file",
+            "type": "rdbg",
+            "request": "launch",
+            "script": "${file}",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "askParameters": false
+        },
+        {
+            // For lessons that are a folder (121, 122): open any file directly
+            // inside the folder. This runs the folder's main.rb.
+            "name": "Lesson: current folder",
+            "type": "rdbg",
+            "request": "launch",
+            "script": "${fileDirname}/main.rb",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "askParameters": false
+        },
+        {
+            // For lessons that read arguments, such as 209: asks for them first.
+            "name": "Lesson: current file, with arguments",
+            "type": "rdbg",
+            "request": "launch",
+            "script": "${file}",
+            "args": ["${input:lessonArgs}"],
+            "cwd": "${workspaceFolder}",
+            "askParameters": false
+        },
+        {
+            // Open a quiz.rb. Runs every challenge in it, or only the one whose
+            // number you type.
+            "name": "Quiz: current file",
+            "type": "rdbg",
+            "request": "launch",
+            "script": "${workspaceFolder}/quiz",
+            "args": ["${file}", "${input:challenge}"],
+            "cwd": "${workspaceFolder}",
+            "askParameters": false
+        }
+    ],
+    "inputs": [
+        {
+            "id": "lessonArgs",
+            "type": "promptString",
+            "description": "Arguments for the lesson, separated by spaces",
+            "default": "Ada 3"
+        },
+        {
+            "id": "challenge",
+            "type": "promptString",
+            "description": "Only run this challenge number. Leave empty to run them all.",
+            "default": ""
+        }
+    ]
+}

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Run a lesson by number: ./run 47
+# Anything after the number is passed to the program: ./run 201 hello
+cd "$(dirname "$0")" || exit 1
+
+case "$1" in
+    ''|*[!0-9]*) echo "usage: ./run <lesson number> [arguments]" >&2; exit 2 ;;
+esac
+
+# Strip leading zeros so that 47 and 047 both work.
+number=$(printf '%s' "$1" | sed 's/^0*//')
+shift
+prefix=$(printf '%03d' "${number:-0}")
+
+ruby -e 'exit Gem::Version.new(RUBY_VERSION) >= Gem::Version.new("4.0")' 2>/dev/null || {
+    echo "These lessons need Ruby 4.0 or newer. See the README to install it." >&2
+    exit 1
+}
+
+for path in [0-9][0-9]_*/"$prefix"_*; do
+    [ -e "$path" ] || { echo "no lesson $prefix" >&2; exit 2; }
+    # A lesson that is a folder starts in its main.rb.
+    [ -d "$path" ] && path="$path/main.rb"
+    exec ruby "$path" "$@"
+done

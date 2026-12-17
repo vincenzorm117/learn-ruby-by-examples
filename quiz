@@ -1,0 +1,174 @@
+#!/usr/bin/env ruby
+# Check your answers to a quiz: ./quiz 5
+# Check a single challenge, with full details: ./quiz 5 3
+#
+# A quiz file holds challenges, which are methods whose body is `todo`, and at
+# the bottom, `check` blocks that test them. This script defines `todo`,
+# `check` and the assertions, loads the quiz, and reports each check as ok,
+# todo or FAILED. It uses nothing beyond Ruby itself.
+
+if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("4.0")
+  abort "These lessons need Ruby 4.0 or newer, and this is Ruby #{RUBY_VERSION}. See the README."
+end
+
+require "stringio"
+require "timeout"
+
+module Quiz
+  # Raised by `todo`. Not a StandardError, so `rescue => e` in a challenge
+  # does not catch it by accident.
+  class Todo < Exception
+    def initialize(message = "not yet implemented")
+      super
+    end
+  end
+
+  # Raised by a failed assertion.
+  class Failure < Exception; end
+
+  Check = Struct.new(:number, :name, :block, :line)
+
+  CHECKS = []
+  SECONDS_PER_CHECK = 5
+
+  module_function
+
+  def usage
+    warn "usage: ./quiz <quiz number> [challenge number]"
+    exit 2
+  end
+
+  # 5 -> 05_..../quiz.rb. A path to a quiz file also works, which is what the
+  # VS Code launch configuration passes.
+  def find_file(argument)
+    usage if argument.nil?
+    return argument if argument.end_with?(".rb") && File.file?(argument)
+    return File.join(argument, "quiz.rb") if File.directory?(argument)
+
+    usage unless argument.match?(/\A\d+\z/)
+    prefix = format("%02d", argument.to_i)
+    Dir.glob("#{prefix}_*/quiz.rb").first or abort "no quiz #{prefix}"
+  end
+
+  def describe(error, file)
+    case error
+    when Todo then nil
+    when Failure then error.message
+    else
+      where = error.backtrace&.find { |line| line.start_with?(file) }
+      where &&= where.delete_prefix("#{Dir.pwd}/")
+      "#{error.class}: #{error.message}#{"\n(#{where})" if where}"
+    end
+  end
+
+  def run(file, only)
+    file = File.expand_path(file)
+    begin
+      load file
+    rescue SyntaxError, StandardError => e
+      warn "#{file} could not be loaded:\n\n#{e.full_message(highlight: $stderr.tty?)}"
+      exit 1
+    end
+
+    checks = CHECKS.sort_by(&:number)
+    only = nil if only.to_s.strip.empty?
+    if only
+      checks = checks.select { |check| check.number == only.to_i }
+      abort "#{file} has no challenge #{only}" if checks.empty?
+    end
+
+    solved = 0
+    checks.each do |check|
+      label = format("%2d. %s", check.number, check.name)
+      begin
+        Timeout.timeout(SECONDS_PER_CHECK) { check.block.call }
+        solved += 1
+        puts "  ok      #{label}"
+      rescue Todo
+        puts "  todo    #{label}"
+      rescue Timeout::Error
+        puts "  FAILED  #{label}"
+        puts "        took longer than #{SECONDS_PER_CHECK} seconds: is there an endless loop?"
+      rescue Exception => e # rubocop:disable Lint/RescueException
+        raise if e.is_a?(Interrupt) || e.is_a?(SystemExit)
+
+        puts "  FAILED  #{label}"
+        describe(e, file).each_line { |line| puts "        #{line.chomp}" }
+        puts "        (check on line #{check.line} of #{file.delete_prefix("#{Dir.pwd}/")})" if only
+      end
+    end
+
+    puts "\n#{solved} of #{checks.size} solved"
+    exit(solved == checks.size)
+  end
+end
+
+# --- What quiz files can use ------------------------------------------------
+
+# The body of an unsolved challenge.
+def todo
+  raise Quiz::Todo
+end
+
+# Registers a check: check 3, "cats" do ... end
+def check(number, name, &block)
+  Quiz::CHECKS << Quiz::Check.new(number, name, block, caller_locations(1, 1).first.lineno)
+end
+
+def assert(condition, message = "expected a true value")
+  raise Quiz::Failure, message unless condition
+end
+
+def refute(condition, message = "expected a false value")
+  raise Quiz::Failure, message if condition
+end
+
+def assert_equal(expected, actual)
+  return if expected == actual
+
+  raise Quiz::Failure, "expected: #{expected.inspect}\n     got: #{actual.inspect}"
+end
+
+def assert_nil(actual)
+  assert_equal(nil, actual)
+end
+
+def assert_in_delta(expected, actual, delta = 0.001)
+  return if actual.is_a?(Numeric) && (expected - actual).abs <= delta
+
+  raise Quiz::Failure, "expected about: #{expected.inspect}\n           got: #{actual.inspect}"
+end
+
+# Passes if the block raises an error of this class (or a subclass). Give a
+# message to also check the error's message. Answers with the error.
+def assert_raises(klass = StandardError, message = nil)
+  yield
+rescue Quiz::Todo, Quiz::Failure
+  raise
+rescue klass => e
+  if message && e.message != message
+    raise Quiz::Failure, "expected the message: #{message.inspect}\n             got: #{e.message.inspect}"
+  end
+
+  e
+rescue Exception => e # rubocop:disable Lint/RescueException
+  raise Quiz::Failure, "expected #{klass} to be raised\n     got: #{e.class}: #{e.message}"
+else
+  raise Quiz::Failure, "expected #{klass} to be raised, but nothing was"
+end
+
+# Passes if the block prints exactly this text to standard output.
+def assert_output(expected)
+  captured = StringIO.new
+  original = $stdout
+  $stdout = captured
+  begin
+    yield
+  ensure
+    $stdout = original
+  end
+  assert_equal(expected, captured.string)
+end
+
+Dir.chdir(__dir__) unless ARGV.first && File.exist?(ARGV.first)
+Quiz.run(Quiz.find_file(ARGV[0]), ARGV[1])
